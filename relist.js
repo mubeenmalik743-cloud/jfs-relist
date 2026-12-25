@@ -3,7 +3,7 @@ const { chromium } = require('playwright');
 (async () => {
   const username = process.env.JFS_USER;
   const password = process.env.JFS_PASS;
-
+console.log('Login email:', username.slice(0, 3) + '***' + username.slice(username.indexOf('@')));
   if (!username || !password) {
     console.error('Error: JFS_USER ya JFS_PASS secret missing hai.');
     process.exit(1);

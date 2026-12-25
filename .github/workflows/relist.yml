@@ -28,8 +28,8 @@ jobs:
 
       - name: Run Relist Script
         env:
-          JFS_USER: ${{ matrix.account == 'acc1' && secrets.JFS_USER_1 || secrets.JFS_USER_2 }}
-          JFS_PASS: ${{ matrix.account == 'acc1' && secrets.JFS_PASS_1 || secrets.JFS_PASS_2 }}
+          JFS_USER: ${{ matrix.account == 'acc1' && secrets.JFS_USER || secrets.JFS_USER_2 }}
+          JFS_PASS: ${{ matrix.account == 'acc1' && secrets.JFS_PASS || secrets.JFS_PASS_2 }}
           ACCOUNT_NAME: ${{ matrix.account }}
         run: |
           set +e
@@ -104,12 +104,29 @@ jobs:
             fs.writeFileSync("summary.txt", text);
           '
 
-      - name: Send email / webhook summary (optional)
-        if: env.NOTIFY_WEBHOOK_URL != ''
+      - name: Send combined email summary
         env:
-          NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
+          MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
         run: |
-          SUMMARY=$(cat summary.txt)
-          curl -sS -X POST -H "Content-Type: application/json" \
-            -d "$(node -e 'console.log(JSON.stringify({ text: require("fs").readFileSync("summary.txt", "utf8") }))')" \
-            "$NOTIFY_WEBHOOK_URL"
+          node -e '
+            const fs = require("fs");
+            const nodemailer = require("nodemailer");
+            const text = fs.readFileSync("summary.txt", "utf8");
+            const transporter = nodemailer.createTransport({
+              service: "gmail",
+              auth: {
+                user: process.env.MAIL_USERNAME,
+                pass: process.env.MAIL_PASSWORD
+              }
+            });
+            transporter.sendMail({
+              from: process.env.MAIL_USERNAME,
+              to: process.env.MAIL_USERNAME,
+              subject: `JFS Auto Relist Report #${process.env.GITHUB_RUN_NUMBER}`,
+              text
+            }).then(() => console.log("Email sent.")).catch((e) => {
+              console.error("Email failed:", e.message);
+              process.exit(1);
+            });
+          '

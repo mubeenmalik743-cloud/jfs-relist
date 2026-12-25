@@ -4,7 +4,7 @@ async function gotoWithRetry(page, url, attempts = 3) {
   let lastError;
   for (let i = 1; i <= attempts; i++) {
     try {
-      console.log(`Page open karne ki koshish ${i}/${attempts}: ${url}`);
+      console.log(`Opening page attempt ${i}/${attempts}: ${url}`);
       await page.goto(url, {
         waitUntil: 'commit',
         timeout: 90000
@@ -13,10 +13,10 @@ async function gotoWithRetry(page, url, attempts = 3) {
       return;
     } catch (err) {
       lastError = err;
-      console.log(`Attempt ${i} fail hua: ${err.message}`);
+      console.log(`Attempt ${i} failed: ${err.message}`);
       if (i < attempts) {
         const waitMs = i * 5000;
-        console.log(`${waitMs / 1000}s baad dobara try kiya jayega...`);
+        console.log(`Retrying in ${waitMs / 1000}s...`);
         await page.waitForTimeout(waitMs);
       }
     }
@@ -29,7 +29,7 @@ async function gotoWithRetry(page, url, attempts = 3) {
   const password = process.env.JFS_PASS;
 
   if (!username || !password) {
-    console.error('Error: JFS_USER ya JFS_PASS secret missing hai.');
+    console.error('Error: JFS_USER or JFS_PASS secret is missing.');
     process.exit(1);
   }
 
@@ -39,7 +39,7 @@ async function gotoWithRetry(page, url, attempts = 3) {
     : `${username.slice(0, 3)}***`;
   console.log(`Login email: ${maskedEmail}`);
 
-  console.log('Browser launch kiya ja raha hai...');
+  console.log('Launching browser...');
   const browser = await chromium.launch({
     headless: true,
     args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
@@ -55,7 +55,7 @@ async function gotoWithRetry(page, url, attempts = 3) {
 
   try {
     // 1. Login Page
-    console.log('JFS login page khola ja raha hai...');
+    console.log('Opening JFS login page...');
     await gotoWithRetry(page, 'https://joiningforsuccess.com/admin/login', 3);
     await page.waitForSelector('input[type="password"]', { timeout: 45000 });
     await page.waitForTimeout(2000);
@@ -67,28 +67,36 @@ async function gotoWithRetry(page, url, attempts = 3) {
     await userInput.fill(username);
     await passInput.fill(password);
     await submitBtn.click();
-    console.log('Login credentials submit kar diye gaye...');
+    console.log('Login credentials submitted.');
 
     await page.waitForTimeout(6000);
     console.log('Current URL after login:', page.url());
 
-    // 2. All Products Page par jana
-    console.log('Products menu par navigate kiya ja raha hai...');
+    // 2. Navigate to All Products page with direct URL fallback
+    console.log('Navigating to Products menu...');
+    const productsUrl = 'https://joiningforsuccess.com/admin/products/list-products';
     const productsMenu = page.locator('a:has-text("Products"), span:has-text("Products")').first();
+    const allProductsLink = page.locator('a[href*="/admin/products/list-products"], a:has-text("All Products"), span:has-text("All Products")').first();
+
     if (await productsMenu.isVisible({ timeout: 5000 }).catch(() => false)) {
-      await productsMenu.click();
-      await page.waitForTimeout(1500);
-      const allProductsLink = page.locator('a:has-text("All Products"), span:has-text("All Products")').first();
-      await allProductsLink.click();
+      await productsMenu.click().catch(() => {});
+      await page.waitForTimeout(2000);
+    }
+
+    if (await allProductsLink.isVisible({ timeout: 5000 }).catch(() => false)) {
+      await allProductsLink.click({ timeout: 15000 }).catch(async () => {
+        await gotoWithRetry(page, productsUrl, 2);
+      });
     } else {
-      await gotoWithRetry(page, 'https://joiningforsuccess.com/admin/dashboard', 2).catch(() => {});
+      console.log('All Products link not visible, navigating directly...');
+      await gotoWithRetry(page, productsUrl, 2);
     }
 
     await page.waitForTimeout(6000);
     console.log('Products page URL:', page.url());
 
     await page.waitForSelector('table, .table, tr', { timeout: 20000 }).catch(() => {
-      console.log('Table direct nahi mili, aam locator check kiya ja raha hai...');
+      console.log('Table not found directly, checking fallback locators...');
     });
 
     let pageNum = 1;
@@ -101,14 +109,14 @@ async function gotoWithRetry(page, url, attempts = 3) {
 
       const relistButtons = page.locator('button:has-text("Relist"), a:has-text("Relist"), [title*="Relist" i], td:has-text("Relist") a, td:has-text("Relist") button');
       const count = await relistButtons.count();
-      console.log(`Page ${pageNum} par total ${count} Relist buttons mile.`);
+      console.log(`Found ${count} Relist buttons on page ${pageNum}.`);
 
       if (count === 0) {
         const pageText = await page.innerText('body').catch(() => '');
         if (pageText.includes('Relist')) {
-          console.log('Page par "Relist" ka lafz mojood hai lekin selector match nahi hua.');
+          console.log('Text "Relist" is present on page, but selector did not match.');
         } else {
-          console.log('Is page par Relist ka text hi load nahi hua.');
+          console.log('Relist text did not load on this page.');
         }
         break;
       }
@@ -118,7 +126,7 @@ async function gotoWithRetry(page, url, attempts = 3) {
         if (await btn.isVisible({ timeout: 2000 }).catch(() => false)) {
           await btn.click({ force: true });
           totalRelisted++;
-          console.log(`[#${totalRelisted}] Product relist ho gaya.`);
+          console.log(`[#${totalRelisted}] Product relisted.`);
           await page.waitForTimeout(900);
         }
       }
@@ -128,17 +136,17 @@ async function gotoWithRetry(page, url, attempts = 3) {
       const isDisabled = await nextBtn.getAttribute('class').then(cls => cls && cls.includes('disabled')).catch(() => false);
 
       if (hasNext && !isDisabled) {
-        console.log(`Page ${pageNum + 1} par agay barh rahe hain...`);
+        console.log(`Moving to page ${pageNum + 1}...`);
         await nextBtn.click({ force: true });
         pageNum++;
         await page.waitForTimeout(5000);
       } else {
-        console.log('\nSabhi pages aur products process ho gaye.');
+        console.log('\nAll pages and products processed.');
         break;
       }
     }
 
-    console.log(`\nProcess Complete! Total ${totalRelisted} products relist kar diye gaye hain.`);
+    console.log(`\nProcess Complete! Total ${totalRelisted} products relisted.`);
   } catch (err) {
     console.error('Execution Error:', err.message);
     process.exitCode = 1;

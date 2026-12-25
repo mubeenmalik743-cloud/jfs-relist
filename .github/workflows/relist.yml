@@ -109,6 +109,7 @@ jobs:
           MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
           MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
         run: |
+          npm install --no-save nodemailer
           node -e '
             const fs = require("fs");
             const nodemailer = require("nodemailer");

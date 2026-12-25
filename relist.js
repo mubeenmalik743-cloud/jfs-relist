@@ -1,18 +1,48 @@
 const { chromium } = require('playwright');
 
+async function gotoWithRetry(page, url, attempts = 3) {
+  let lastError;
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      console.log(`Page open karne ki koshish ${i}/${attempts}: ${url}`);
+      await page.goto(url, {
+        waitUntil: 'commit',
+        timeout: 90000
+      });
+      await page.waitForLoadState('domcontentloaded', { timeout: 30000 }).catch(() => {});
+      return;
+    } catch (err) {
+      lastError = err;
+      console.log(`Attempt ${i} fail hua: ${err.message}`);
+      if (i < attempts) {
+        const waitMs = i * 5000;
+        console.log(`${waitMs / 1000}s baad dobara try kiya jayega...`);
+        await page.waitForTimeout(waitMs);
+      }
+    }
+  }
+  throw lastError;
+}
+
 (async () => {
   const username = process.env.JFS_USER;
   const password = process.env.JFS_PASS;
-console.log('Login email:', username.slice(0, 3) + '***' + username.slice(username.indexOf('@')));
+
   if (!username || !password) {
     console.error('Error: JFS_USER ya JFS_PASS secret missing hai.');
     process.exit(1);
   }
 
+  const atIndex = username.indexOf('@');
+  const maskedEmail = atIndex > 0
+    ? `${username.slice(0, 3)}***${username.slice(atIndex)}`
+    : `${username.slice(0, 3)}***`;
+  console.log(`Login email: ${maskedEmail}`);
+
   console.log('Browser launch kiya ja raha hai...');
   const browser = await chromium.launch({
     headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox']
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
   });
 
   const context = await browser.newContext({
@@ -21,15 +51,13 @@ console.log('Login email:', username.slice(0, 3) + '***' + username.slice(userna
   });
 
   const page = await context.newPage();
+  page.setDefaultTimeout(45000);
 
   try {
-    // 1. Login Page (networkidle ki jagah domcontentloaded + 120s timeout)
+    // 1. Login Page
     console.log('JFS login page khola ja raha hai...');
-    await page.goto('https://joiningforsuccess.com/admin/login', {
-      waitUntil: 'domcontentloaded',
-      timeout: 120000
-    });
-    await page.waitForSelector('input[type="password"]', { timeout: 30000 });
+    await gotoWithRetry(page, 'https://joiningforsuccess.com/admin/login', 3);
+    await page.waitForSelector('input[type="password"]', { timeout: 45000 });
     await page.waitForTimeout(2000);
 
     const userInput = page.locator('input[type="email"], input[name="email"], input[name="username"], input[type="text"]').first();
@@ -44,7 +72,7 @@ console.log('Login email:', username.slice(0, 3) + '***' + username.slice(userna
     await page.waitForTimeout(6000);
     console.log('Current URL after login:', page.url());
 
-    // 2. All Products Page par jana (Menu click ke zariye)
+    // 2. All Products Page par jana
     console.log('Products menu par navigate kiya ja raha hai...');
     const productsMenu = page.locator('a:has-text("Products"), span:has-text("Products")').first();
     if (await productsMenu.isVisible({ timeout: 5000 }).catch(() => false)) {
@@ -53,17 +81,13 @@ console.log('Login email:', username.slice(0, 3) + '***' + username.slice(userna
       const allProductsLink = page.locator('a:has-text("All Products"), span:has-text("All Products")').first();
       await allProductsLink.click();
     } else {
-      await page.goto('https://joiningforsuccess.com/admin/dashboard', {
-        waitUntil: 'domcontentloaded',
-        timeout: 120000
-      }).catch(() => {});
+      await gotoWithRetry(page, 'https://joiningforsuccess.com/admin/dashboard', 2).catch(() => {});
     }
 
     await page.waitForTimeout(6000);
     console.log('Products page URL:', page.url());
 
-    // Table load hone ka wait karein
-    await page.waitForSelector('table, .table, tr', { timeout: 15000 }).catch(() => {
+    await page.waitForSelector('table, .table, tr', { timeout: 20000 }).catch(() => {
       console.log('Table direct nahi mili, aam locator check kiya ja raha hai...');
     });
 
@@ -71,17 +95,15 @@ console.log('Login email:', username.slice(0, 3) + '***' + username.slice(userna
     let totalRelisted = 0;
 
     while (true) {
-      console.log(`\n==========================================`);
+      console.log('\n==========================================');
       console.log(`--- Page ${pageNum} checking ---`);
-      console.log(`==========================================`);
+      console.log('==========================================');
 
-      // Relist selector: text, class ya link
       const relistButtons = page.locator('button:has-text("Relist"), a:has-text("Relist"), [title*="Relist" i], td:has-text("Relist") a, td:has-text("Relist") button');
       const count = await relistButtons.count();
       console.log(`Page ${pageNum} par total ${count} Relist buttons mile.`);
 
       if (count === 0) {
-        // Agar button na mile toh check karein table mein kya a raha hai
         const pageText = await page.innerText('body').catch(() => '');
         if (pageText.includes('Relist')) {
           console.log('Page par "Relist" ka lafz mojood hai lekin selector match nahi hua.');
@@ -101,7 +123,6 @@ console.log('Login email:', username.slice(0, 3) + '***' + username.slice(userna
         }
       }
 
-      // Next Page Check
       const nextBtn = page.locator('li.next a, a[rel="next"], a:has-text("Next"), button:has-text("Next"), .pagination .next a').first();
       const hasNext = await nextBtn.isVisible({ timeout: 3000 }).catch(() => false);
       const isDisabled = await nextBtn.getAttribute('class').then(cls => cls && cls.includes('disabled')).catch(() => false);
@@ -117,10 +138,10 @@ console.log('Login email:', username.slice(0, 3) + '***' + username.slice(userna
       }
     }
 
-    console.log(`\n🎉 Process Complete! Total ${totalRelisted} products relist kar diye gaye hain.`);
-
+    console.log(`\nProcess Complete! Total ${totalRelisted} products relist kar diye gaye hain.`);
   } catch (err) {
     console.error('Execution Error:', err.message);
+    process.exitCode = 1;
   } finally {
     await browser.close();
     console.log('Browser safely closed.');

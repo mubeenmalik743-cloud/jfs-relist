@@ -23,9 +23,13 @@ const { chromium } = require('playwright');
   const page = await context.newPage();
 
   try {
-    // 1. Login Page
+    // 1. Login Page (networkidle ki jagah domcontentloaded + 120s timeout)
     console.log('JFS login page khola ja raha hai...');
-    await page.goto('https://joiningforsuccess.com/admin/login', { waitUntil: 'networkidle', timeout: 60000 });
+    await page.goto('https://joiningforsuccess.com/admin/login', {
+      waitUntil: 'domcontentloaded',
+      timeout: 120000
+    });
+    await page.waitForSelector('input[type="password"]', { timeout: 30000 });
     await page.waitForTimeout(2000);
 
     const userInput = page.locator('input[type="email"], input[name="email"], input[name="username"], input[type="text"]').first();
@@ -49,7 +53,10 @@ const { chromium } = require('playwright');
       const allProductsLink = page.locator('a:has-text("All Products"), span:has-text("All Products")').first();
       await allProductsLink.click();
     } else {
-      await page.goto('https://joiningforsuccess.com/admin/dashboard', { waitUntil: 'networkidle', timeout: 60000 }).catch(() => {});
+      await page.goto('https://joiningforsuccess.com/admin/dashboard', {
+        waitUntil: 'domcontentloaded',
+        timeout: 120000
+      }).catch(() => {});
     }
 
     await page.waitForTimeout(6000);

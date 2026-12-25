@@ -7,6 +7,10 @@ jobs:
   auto-relist:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        account: [acc1, acc2]
 
     steps:
       - name: Checkout Code
@@ -25,10 +29,16 @@ jobs:
       - name: Install Playwright Browsers
         run: npx playwright install --with-deps chromium
 
-      - name: Run Relist Script
+      - name: Run Relist Script (Account 1)
+        if: matrix.account == 'acc1'
         env:
           JFS_USER: ${{ secrets.JFS_USER }}
           JFS_PASS: ${{ secrets.JFS_PASS }}
-          LOGIN_EMAIL: ${{ secrets.LOGIN_EMAIL }}
-          LOGIN_PASSWORD: ${{ secrets.LOGIN_PASSWORD }}
+        run: node relist.js
+
+      - name: Run Relist Script (Account 2)
+        if: matrix.account == 'acc2'
+        env:
+          JFS_USER: ${{ secrets.JFS_USER_2 }}
+          JFS_PASS: ${{ secrets.JFS_PASS_2 }}
         run: node relist.js

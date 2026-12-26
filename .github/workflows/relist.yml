@@ -1,4 +1,17 @@
-steps:
+name: JFS Auto Relist
+
+on:
+  workflow_dispatch:
+
+jobs:
+  auto-relist:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        account: [acc1, acc2]
+      max-parallel: 1
+    steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -47,3 +60,74 @@ steps:
           name: relist-result-${{ matrix.account }}
           path: result-${{ matrix.account }}.json
           if-no-files-found: ignore
+
+  notify-summary:
+    needs: auto-relist
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all account results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: relist-result-*
+          merge-multiple: true
+          path: results
+
+      - name: Build combined summary
+        id: summary
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const dir = "results";
+            const accounts = ["acc1", "acc2"];
+            const rows = accounts.map((acc) => {
+              const file = path.join(dir, `result-${acc}.json`);
+              if (!fs.existsSync(file)) {
+                return { account: acc, status: "MISSING", relisted: 0, ok: 0 };
+              }
+              const data = JSON.parse(fs.readFileSync(file, "utf8"));
+              return { ...data, ok: data.status === "SUCCESS" ? 1 : 0 };
+            });
+
+            const totalSuccess = rows.reduce((sum, r) => sum + r.ok, 0);
+            const totalRelisted = rows.reduce((sum, r) => sum + (r.relisted || 0), 0);
+
+            const text = [
+              `JFS Auto Relist Summary (Run #${process.env.GITHUB_RUN_NUMBER})`,
+              `Rounds successful: ${totalSuccess}/${accounts.length}`,
+              `Total products relisted: ${totalRelisted}`,
+              ...rows.map((r) => `- ${r.account}: ${r.status} (${r.relisted || 0} products)`),
+            ].join("\n");
+
+            console.log(text);
+            fs.writeFileSync("summary.txt", text);
+          '
+
+      - name: Send combined email summary
+        env:
+          MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+        run: |
+          npm install --no-save nodemailer
+          node -e '
+            const fs = require("fs");
+            const nodemailer = require("nodemailer");
+            const text = fs.readFileSync("summary.txt", "utf8");
+            const transporter = nodemailer.createTransport({
+              service: "gmail",
+              auth: {
+                user: process.env.MAIL_USERNAME,
+                pass: process.env.MAIL_PASSWORD
+              }
+            });
+            transporter.sendMail({
+              from: process.env.MAIL_USERNAME,
+              to: process.env.MAIL_USERNAME,
+              subject: `JFS Auto Relist Report #${process.env.GITHUB_RUN_NUMBER}`,
+              text
+            }).then(() => console.log("Email sent.")).catch((e) => {
+              console.error("Email failed:", e.message);
+              process.exit(1);
+            });
+          '

@@ -1,0 +1,9 @@
+{
+  "name": "jfs-relist",
+  "version": "1.0.0",
+  "main": "relist.js",
+  "dependencies": {
+    "playwright": "^1.40.0",
+    "nodemailer": "^6.9.0"
+  }
+}

@@ -11,6 +11,9 @@ jobs:
       matrix:
         account: [acc1, acc2]
       max-parallel: 1
+    defaults:
+      run:
+        working-directory: jfs-relist
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -58,7 +61,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: relist-result-${{ matrix.account }}
-          path: result-${{ matrix.account }}.json
+          path: jfs-relist/result-${{ matrix.account }}.json
           if-no-files-found: ignore
 
   notify-summary:

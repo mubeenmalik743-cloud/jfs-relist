@@ -1,0 +1,103 @@
+name: JFS 24h Daily Summary Email
+
+on:
+  schedule:
+    - cron: "0 19 * * *" # 12:00 AM PKT (UTC+5)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  send-daily-summary:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build and send 24h summary email
+        env:
+          MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+        run: |
+          npm install --no-save nodemailer
+          node -e '
+            const fs = require("fs");
+            const nodemailer = require("nodemailer");
+            const logFile = "daily-log.json";
+
+            if (!fs.existsSync(logFile)) {
+              console.log("No rounds logged today.");
+              process.exit(0);
+            }
+
+            const rounds = JSON.parse(fs.readFileSync(logFile, "utf8"));
+            if (!rounds.length) {
+              console.log("daily-log.json is empty.");
+              process.exit(0);
+            }
+
+            let totalAccountRuns = 0;
+            let totalSuccess = 0;
+            let totalFailed = 0;
+            let totalRelisted = 0;
+
+            const details = rounds.map((r) => {
+              const line = r.rows.map((x) => {
+                totalAccountRuns++;
+                if (x.status === "SUCCESS") totalSuccess++;
+                else totalFailed++;
+                totalRelisted += (x.relisted || 0);
+                return `${x.account}: ${x.status} (${x.relisted || 0})`;
+              }).join(" | ");
+              return `- Round #${r.run_number} (${r.timestamp}): ${line}`;
+            });
+
+            const text = [
+              `JFS Auto Relist — 24h Daily Summary`,
+              `Total rounds triggered: ${rounds.length}`,
+              `Account runs successful: ${totalSuccess}/${totalAccountRuns}`,
+              `Account runs failed/missing: ${totalFailed}`,
+              `Total products relisted: ${totalRelisted}`,
+              ``,
+              `Round Details:`,
+              ...details
+            ].join("\n");
+
+            const transporter = nodemailer.createTransport({
+              service: "gmail",
+              auth: {
+                user: process.env.MAIL_USERNAME,
+                pass: process.env.MAIL_PASSWORD
+              }
+            });
+
+            transporter.sendMail({
+              from: process.env.MAIL_USERNAME,
+              to: process.env.MAIL_USERNAME,
+              subject: `JFS Auto Relist 24h Report (${rounds.length} Rounds, ${totalRelisted} Products)`,
+              text
+            }).then(() => {
+              console.log("Daily summary email sent.");
+            }).catch((e) => {
+              console.error("Email failed:", e.message);
+              process.exit(1);
+            });
+          '
+
+      - name: Reset daily-log.json
+        run: |
+          if [ -f daily-log.json ]; then
+            echo "[]" > daily-log.json
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add daily-log.json
+            git diff --cached --quiet || git commit -m "Reset daily-log.json after 24h email"
+            git pull --rebase
+            git push
+          fi

@@ -3,6 +3,9 @@ name: JFS Auto Relist
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   auto-relist:
     runs-on: ubuntu-latest
@@ -61,11 +64,14 @@ jobs:
           path: result-${{ matrix.account }}.json
           if-no-files-found: ignore
 
-  notify-summary:
+  save-round-log:
     needs: auto-relist
     if: always()
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Download all account results
         uses: actions/download-artifact@v4
         with:
@@ -73,61 +79,37 @@ jobs:
           merge-multiple: true
           path: results
 
-      - name: Build combined summary
-        id: summary
+      - name: Append round to daily-log.json
         run: |
           node -e '
             const fs = require("fs");
             const path = require("path");
-            const dir = "results";
+            const logFile = "daily-log.json";
+            const existing = fs.existsSync(logFile) ? JSON.parse(fs.readFileSync(logFile, "utf8")) : [];
             const accounts = ["acc1", "acc2"];
             const rows = accounts.map((acc) => {
-              const file = path.join(dir, `result-${acc}.json`);
+              const file = path.join("results", `result-${acc}.json`);
               if (!fs.existsSync(file)) {
-                return { account: acc, status: "MISSING", relisted: 0, ok: 0 };
+                return { account: acc, status: "MISSING", relisted: 0 };
               }
               const data = JSON.parse(fs.readFileSync(file, "utf8"));
-              return { ...data, ok: data.status === "SUCCESS" ? 1 : 0 };
+              return { account: acc, status: data.status, relisted: data.relisted || 0 };
             });
 
-            const totalSuccess = rows.reduce((sum, r) => sum + r.ok, 0);
-            const totalRelisted = rows.reduce((sum, r) => sum + (r.relisted || 0), 0);
+            existing.push({
+              run_number: process.env.GITHUB_RUN_NUMBER,
+              timestamp: new Date().toISOString(),
+              rows
+            });
 
-            const text = [
-              `JFS Auto Relist Summary (Run #${process.env.GITHUB_RUN_NUMBER})`,
-              `Rounds successful: ${totalSuccess}/${accounts.length}`,
-              `Total products relisted: ${totalRelisted}`,
-              ...rows.map((r) => `- ${r.account}: ${r.status} (${r.relisted || 0} products)`),
-            ].join("\n");
-
-            console.log(text);
-            fs.writeFileSync("summary.txt", text);
+            fs.writeFileSync(logFile, JSON.stringify(existing, null, 2));
           '
 
-      - name: Send combined email summary
-        env:
-          MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
-          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+      - name: Commit daily-log.json
         run: |
-          npm install --no-save nodemailer
-          node -e '
-            const fs = require("fs");
-            const nodemailer = require("nodemailer");
-            const text = fs.readFileSync("summary.txt", "utf8");
-            const transporter = nodemailer.createTransport({
-              service: "gmail",
-              auth: {
-                user: process.env.MAIL_USERNAME,
-                pass: process.env.MAIL_PASSWORD
-              }
-            });
-            transporter.sendMail({
-              from: process.env.MAIL_USERNAME,
-              to: process.env.MAIL_USERNAME,
-              subject: `JFS Auto Relist Report #${process.env.GITHUB_RUN_NUMBER}`,
-              text
-            }).then(() => console.log("Email sent.")).catch((e) => {
-              console.error("Email failed:", e.message);
-              process.exit(1);
-            });
-          '
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add daily-log.json
+          git diff --cached --quiet || git commit -m "Log relist round #${{ github.run_number }}"
+          git pull --rebase
+          git push

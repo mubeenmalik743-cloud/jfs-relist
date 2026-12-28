@@ -30,5 +30,21 @@
         "relisted": 0
       }
     ]
+  },
+  {
+    "run_number": "375",
+    "timestamp": "2026-12-28T19:18:11.334Z",
+    "rows": [
+      {
+        "account": "acc1",
+        "status": "SUCCESS",
+        "relisted": 295
+      },
+      {
+        "account": "acc2",
+        "status": "FAILED",
+        "relisted": 0
+      }
+    ]
   }
 ]

@@ -1,0 +1,18 @@
+[
+  {
+    "run_number": "372",
+    "timestamp": "2026-12-28T15:48:08.520Z",
+    "rows": [
+      {
+        "account": "acc1",
+        "status": "SUCCESS",
+        "relisted": 295
+      },
+      {
+        "account": "acc2",
+        "status": "SUCCESS",
+        "relisted": 0
+      }
+    ]
+  }
+]

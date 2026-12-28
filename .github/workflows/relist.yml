@@ -39,7 +39,10 @@ jobs:
           node relist.js | tee output.log
           CODE=${PIPESTATUS[0]}
           TOTAL=$(grep -oE 'Total [0-9]+ products relisted' output.log | tail -n 1 || echo "Total 0 products relisted")
-          COUNT=$(echo "$TOTAL" | grep -oE '[0-9]+' | head -n 1 || echo "0")
+          COUNT=$(echo "$TOTAL" | grep -oE '[0-9]+' | head -n 1 || true)
+          case "$COUNT" in
+            ''|*[!0-9]*) COUNT=0 ;;
+          esac
           STATUS=$([ "$CODE" -eq 0 ] && echo "SUCCESS" || echo "FAILED")
 
           cat <<EOF > "result-${ACCOUNT_NAME}.json"
@@ -85,15 +88,29 @@ jobs:
             const fs = require("fs");
             const path = require("path");
             const logFile = "daily-log.json";
-            const existing = fs.existsSync(logFile) ? JSON.parse(fs.readFileSync(logFile, "utf8")) : [];
+            let existing = [];
+            if (fs.existsSync(logFile)) {
+              try {
+                const parsed = JSON.parse(fs.readFileSync(logFile, "utf8"));
+                if (Array.isArray(parsed)) existing = parsed;
+              } catch (_) {
+                existing = [];
+              }
+            }
+
             const accounts = ["acc1", "acc2"];
             const rows = accounts.map((acc) => {
               const file = path.join("results", `result-${acc}.json`);
               if (!fs.existsSync(file)) {
                 return { account: acc, status: "MISSING", relisted: 0 };
               }
-              const data = JSON.parse(fs.readFileSync(file, "utf8"));
-              return { account: acc, status: data.status, relisted: data.relisted || 0 };
+              try {
+                const data = JSON.parse(fs.readFileSync(file, "utf8"));
+                const relisted = Number.isFinite(Number(data.relisted)) ? Number(data.relisted) : 0;
+                return { account: acc, status: data.status || "UNKNOWN", relisted };
+              } catch (_) {
+                return { account: acc, status: "CORRUPT_JSON", relisted: 0 };
+              }
             });
 
             existing.push({
@@ -110,6 +127,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add daily-log.json
-          git diff --cached --quiet || git commit -m "Log relist round #${{ github.run_number }}"
-          git pull --rebase
-          git push
+          if ! git diff --cached --quiet; then
+            git commit -m "Log relist round #${{ github.run_number }}"
+            for i in 1 2 3; do
+              git pull --rebase --autostash && git push && break || sleep 3
+            done
+          fi

@@ -62,5 +62,21 @@
         "relisted": 245
       }
     ]
+  },
+  {
+    "run_number": "402",
+    "timestamp": "2026-12-31T14:22:26.098Z",
+    "rows": [
+      {
+        "account": "acc1",
+        "status": "SUCCESS",
+        "relisted": 296
+      },
+      {
+        "account": "acc2",
+        "status": "SUCCESS",
+        "relisted": 245
+      }
+    ]
   }
 ]
